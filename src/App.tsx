@@ -21,11 +21,34 @@ export default function App() {
     }
     
     try {
-      const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(searchQuery)}&count=5&language=en&format=json`);
+      const res = await fetch(`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(searchQuery)}&count=10&language=en&format=json`);
       if (!res.ok) throw new Error('Failed to fetch cities');
       
       const data = await res.json();
-      setSearchResults(data.results || []);
+      const results = data.results || [];
+      
+      // Deduplicate and filter out smaller cities if a dominant city with the same name exists
+      const uniqueResults = results.filter((result: City, index: number, self: City[]) => {
+        // Keep it if it's the first occurrence of this exact location
+        const isFirstExact = index === self.findIndex((t) => (
+          t.name === result.name && 
+          t.admin1 === result.admin1 && 
+          t.country === result.country
+        ));
+        
+        if (!isFirstExact) return false;
+
+        // If there's another city with the same name that is vastly larger, skip this small one
+        const hasMuchLargerNamesake = self.some(t => 
+           t.name === result.name && 
+           (t.population || 0) > (result.population || 0) * 10 &&
+           (t.population || 0) > 100000
+        );
+        
+        return !hasMuchLargerNamesake;
+      }).slice(0, 5); // Keep top 5 unique results
+
+      setSearchResults(uniqueResults);
       setShowResults(true);
     } catch (err) {
       console.error(err);
@@ -128,7 +151,7 @@ export default function App() {
                     <MapPin className="w-4 h-4 text-slate-400 mr-2 shrink-0" />
                     <span className="font-medium">{result.name}</span>
                     <span className="text-slate-400 text-sm ml-2 truncate">
-                      {result.admin1 ? `${result.admin1}, ` : ''}{result.country}
+                      {result.admin2 ? `${result.admin2}, ` : ''}{result.admin1 ? `${result.admin1}, ` : ''}{result.country}
                     </span>
                   </button>
                 </li>
